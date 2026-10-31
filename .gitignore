@@ -1,0 +1,11 @@
+.preview/
+Thumbs.db
+.DS_Store
+*.log
+node_modules/
+
+# 原始资料与草稿不进入公开仓库 / GitHub Pages（目录说明保留）
+archive/*
+!archive/README.md
+inbox/*
+!inbox/README.md
