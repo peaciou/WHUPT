@@ -12,6 +12,8 @@
 <script>
 (function () {
   try {
+    // 避免浏览器在内容渲染前后恢复旧滚动位置，造成“先到栏目又跳回首页”。
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
     var query = new URLSearchParams(location.search).get("theme");
     var stored = localStorage.getItem("whupt-theme");
     var theme = query === "dark" || query === "light" ? query : stored;

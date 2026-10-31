@@ -318,12 +318,81 @@
   var nav = document.getElementById("nav");
   var topicsSection = document.getElementById("topics");
 
+  var navLockUntil = 0;
+  var hashApplied = false;
+
   function updateNav() {
     if (!nav) return;
-    var buttons = nav.querySelectorAll(".nav-btn[data-target]");
+    var buttons = nav.querySelectorAll(".nav-btn");
     Array.prototype.forEach.call(buttons, function (button) {
-      button.classList.toggle("active", button.getAttribute("data-target") === activeCategory);
+      var target = button.getAttribute("data-target");
+      if (!target && button.getAttribute("href") === "#topics") target = "topics";
+      button.classList.toggle("active", target !== null && target === activeCategory);
     });
+  }
+
+  function revealActiveNav() {
+    if (!nav || !window.matchMedia || !window.matchMedia("(max-width: 760px)").matches) return;
+    var active = nav.querySelector(".nav-btn.active");
+    if (!active) return;
+    var navBox = nav.getBoundingClientRect();
+    var buttonBox = active.getBoundingClientRect();
+    if (buttonBox.left < navBox.left || buttonBox.right > navBox.right) {
+      nav.scrollLeft += (buttonBox.left - navBox.left) - (nav.clientWidth - buttonBox.width) / 2;
+    }
+  }
+
+  function setActiveNav(target, reveal) {
+    var changed = target !== activeCategory;
+    activeCategory = target;
+    if (changed) updateNav();
+    if (reveal) revealActiveNav();
+  }
+
+  function targetFromHash() {
+    var raw = location.hash.slice(1);
+    try { raw = decodeURIComponent(raw); } catch (error) { /* 保留原始值 */ }
+    if (raw === "topics") return "topics";
+    if (raw.indexOf("cat-") === 0) return raw.slice(4);
+    return "";
+  }
+
+  function clearHash() {
+    if (!location.hash) return;
+    try {
+      history.replaceState(history.state, "", location.pathname + location.search);
+    } catch (error) { /* file:// 等环境忽略 */ }
+  }
+
+  function scrollToTarget(target, smooth) {
+    if (target === "all") {
+      navLockUntil = smooth ? Date.now() + 800 : 0;
+      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+      setActiveNav("all", true);
+      return;
+    }
+
+    var element = target === "topics" ? topicsSection : document.getElementById("cat-" + target);
+    if (!element || element.hidden) return;
+
+    var top = element.getBoundingClientRect().top + window.scrollY - 18;
+    if (smooth) {
+      navLockUntil = Date.now() + 800;
+      window.scrollTo({ top: top, behavior: "smooth" });
+    } else {
+      var previousBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      window.scrollTo(0, top);
+      root.style.scrollBehavior = previousBehavior;
+    }
+    setActiveNav(target, true);
+  }
+
+  function applyHash(smooth) {
+    var target = targetFromHash();
+    if (!target) return false;
+    scrollToTarget(target, smooth);
+    return true;
   }
 
   function filterItems() {
@@ -378,6 +447,7 @@
   if (search) {
     search.addEventListener("input", function () {
       activeCategory = "all";
+      clearHash();
       filterItems();
     });
   }
@@ -386,27 +456,86 @@
     nav.addEventListener("click", function (event) {
       var topicLink = event.target.closest ? event.target.closest('a.nav-btn[href="#topics"]') : null;
       if (topicLink) {
+        event.preventDefault();
+        var previousScroll = window.scrollY;
         if (search) search.value = "";
-        activeCategory = "all";
+        setActiveNav("topics");
         filterItems();
+        if (location.hash !== "#topics") {
+          try {
+            history.pushState({ scrollY: previousScroll }, "", "#topics");
+          } catch (error) { /* 忽略 */ }
+        }
+        scrollToTarget("topics", true);
         return;
       }
 
       var button = event.target.closest ? event.target.closest(".nav-btn[data-target]") : null;
       if (!button) return;
       var target = button.getAttribute("data-target");
-      activeCategory = target;
       if (search) search.value = "";
+      setActiveNav(target);
       filterItems();
-
-      if (target === "all") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        var section = document.getElementById("cat-" + target);
-        if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      clearHash();
+      scrollToTarget(target, true);
     });
   }
+
+  var scrollTicking = false;
+  window.addEventListener("scroll", function () {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    window.requestAnimationFrame(function () {
+      scrollTicking = false;
+      if (Date.now() < navLockUntil) return;
+      if (search && search.value.trim()) {
+        setActiveNav("all");
+        return;
+      }
+
+      var offset = window.scrollY + 160;
+      var current = "all";
+      categories.forEach(function (category) {
+        var section = document.getElementById("cat-" + category.id);
+        if (section && !section.hidden) {
+          var top = section.getBoundingClientRect().top + window.scrollY;
+          if (top <= offset) current = category.id;
+        }
+      });
+      if (topicsSection && !topicsSection.hidden) {
+        var topicsTop = topicsSection.getBoundingClientRect().top + window.scrollY;
+        if (topicsTop <= offset) current = "topics";
+      }
+
+      setActiveNav(current);
+      if (hashApplied) {
+        var hashed = targetFromHash();
+        if (hashed && hashed !== current) clearHash();
+      }
+    });
+  }, { passive: true });
+
+  function handleHistory() {
+    var target = targetFromHash();
+    if (target) {
+      scrollToTarget(target, false);
+      hashApplied = true;
+      return;
+    }
+    if (location.hash) return; // 其他锚点（如跳到正文 #content）交给浏览器
+    var state = history.state;
+    if (state && typeof state.scrollY === "number") {
+      var previousBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      window.scrollTo(0, state.scrollY);
+      root.style.scrollBehavior = previousBehavior;
+    } else {
+      window.scrollTo({ top: 0, behavior: "auto" });
+      setActiveNav("all");
+    }
+  }
+  window.addEventListener("popstate", handleHistory);
+  window.addEventListener("hashchange", handleHistory);
 
   var clearButton = document.getElementById("clear");
   if (clearButton) {
@@ -458,17 +587,16 @@
   setupTopicFilters();
   filterItems();
 
-  if (location.hash.length > 1) {
-    var hashId = location.hash.slice(1);
-    try { hashId = decodeURIComponent(hashId); } catch (error) { /* 保留原始值 */ }
-    var hashTarget = document.getElementById(hashId);
-    if (hashTarget) {
-      window.requestAnimationFrame(function () {
-        var previousBehavior = root.style.scrollBehavior;
-        root.style.scrollBehavior = "auto";
-        hashTarget.scrollIntoView({ block: "start" });
-        root.style.scrollBehavior = previousBehavior;
-      });
-    }
-  }
+  // 数据渲染完成后再按 hash 定位；load/pageshow 再校正一次，
+  // 避免浏览器先按旧布局滚动、内容撑开后又回到首页。
+  window.requestAnimationFrame(function () {
+    applyHash(false);
+    hashApplied = true;
+  });
+  window.addEventListener("load", function () {
+    if (targetFromHash()) applyHash(false);
+  });
+  window.addEventListener("pageshow", function () {
+    if (targetFromHash()) applyHash(false);
+  });
 })();
